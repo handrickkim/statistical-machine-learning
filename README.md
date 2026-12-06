@@ -20,3 +20,7 @@ This is an overview of coursework, not a claim of independently published resear
 - [Wine quality — model comparison](notebooks/wine_quality_model_comparison.ipynb)
 
 Both are original coursework with outputs removed. Supply `wine_quality.csv` locally. The model comparison used correlations calculated before splitting and test F1 for model selection, so reported comparisons are exploratory. Not rerun for publication.
+
+## Hypothesis testing
+- [Original coursework](notebooks/hypothesis_testing_original.ipynb) — archived with a note about the two-sided variance-test critical value error.
+- [Reconstructed statistical examples](statistical_examples.py) — corrected variance test and synthetic examples of Welch t-test, ANOVA and chi-square independence. Requires NumPy and SciPy. Not rerun for this upload.
