@@ -2,6 +2,12 @@
 
 A portfolio index for undergraduate statistical analysis and machine learning coursework.
 
+## Portfolio highlights
+- Reconstructed AIC forward/backward/stepwise selection on Boston Housing (excluding `chas`): all three methods selected 10 predictors, adjusted R² = 0.7299.
+- Reconstructed regression diagnostics, hypothesis tests, ANOVA, logistic regression and PCA on documented public datasets.
+- Identified feature-selection leakage in archived Wine Quality analysis; the follow-up uses in-fold feature selection and training-only CV model choice. Reported test F1 = 0.799 and ROC-AUC = 0.781; the previously inspected split is reused, not a fresh independent evaluation.
+- Documented data provenance with SHA-256 hashes and 23 reported passing tests. Original wine results were not reproduced; follow-up results are clearly separated from historical coursework.
+
 ## Project areas
 - Regression modeling and AIC-based feature selection (forward, backward and stepwise).
 - Hypothesis testing and chi-square independence tests.
@@ -13,7 +19,7 @@ A portfolio index for undergraduate statistical analysis and machine learning co
 Python, R, statistical modeling and data visualization.
 
 ## Status
-This is an overview of coursework, not a claim of independently published research. Selected original notebooks are linked below; remaining coursework is not yet archived.
+This repository preserves original coursework notebooks and AI-assisted follow-up reconstructions. It is not independently published research.
 
 ## Archived notebooks
 - [Wine quality — logistic regression](notebooks/wine_quality_logistic_regression.ipynb)
@@ -40,7 +46,7 @@ Original code for most topics below was not archived, so these are **reconstruct
 
 Run: `pip install -r requirements.txt`, then `python -m analysis.run_all` (downloads the public datasets from GitHub raw URLs into `data/`, which is git-ignored) and `python -m unittest discover -s tests`.
 
-Verification: 17 unit/sanity tests compare the code with independent computations (scikit-learn, SciPy, brute-force leave-one-out Cook's distance, hand-computed chi-square/ANOVA) and with planted synthetic effects. The dataset sanity tests are skipped when `data/` is absent. Test results do not validate any substantive conclusion.
+Verification: 23 unit/sanity tests compare the code with independent computations (scikit-learn, SciPy, brute-force leave-one-out Cook's distance, hand-computed chi-square/ANOVA) and with planted synthetic effects. The dataset sanity tests are skipped when `data/` is absent. Test results do not validate any substantive conclusion.
 
 Known limitations: single train/test splits; no multiple-testing correction beyond the stated Bonferroni threshold for the three penguin tests; the Boston `black` variable is ethically problematic and is not interpreted; the Wine Quality mirror is not the file used in the original coursework.
 
