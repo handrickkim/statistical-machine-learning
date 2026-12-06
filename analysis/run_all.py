@@ -101,10 +101,35 @@ def main():
     orig, corr = clf.compare_protocols(wine)
     orig.to_csv(OUT / "wine_compare_original_protocol.csv", index=False)
     corr.to_csv(OUT / "wine_compare_corrected_protocol.csv", index=False)
-    s += ["### Feature-set comparison", "Archived protocol (correlations from all rows, chosen by test F1):", table(orig.set_index("model")), "",
-          "Corrected protocol (correlations from train rows only, chosen by 5-fold CV F1 on train, test used once):", table(corr.set_index("model")), "",
-          "The four feature sets differ by less than 0.01 in test F1, well within what a single split can resolve, so the choice of the 'best' set is not meaningful; "
-          "the two protocols pick different sets (top-6 vs top-4) only because of tiny score gaps.", ""]
+    cvt, chosen, tm, tcols, dat = clf.cv_pipeline_protocol(wine)
+    cvt.to_csv(OUT / "wine_cv_pipeline_protocol.csv", index=False)
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(1, 2, figsize=(11, 4))
+    ax[0].barh(cvt.model, cvt.cv_f1_mean, xerr=cvt.cv_f1_sd, color=["#2a9d8f" if c else "#adb5bd" for c in cvt.chosen])
+    ax[0].set(xlim=(0.78, 0.83), xlabel="5-fold CV F1 on training rows (mean ± sd)", title="Candidate selection (CV only)")
+    ax[0].invert_yaxis()
+    cm = np.array(tm["tn_fp_fn_tp"]).reshape(2, 2)
+    ax[1].imshow(cm, cmap="Blues")
+    for (i, j), v in np.ndenumerate(cm):
+        ax[1].text(j, i, str(v), ha="center", va="center", color="white" if v > cm.max() / 2 else "black")
+    ax[1].set(xticks=[0, 1], yticks=[0, 1], xticklabels=["pred bad", "pred good"], yticklabels=["true bad", "true good"],
+              title=f"Test set, chosen model only\n(F1 {tm['f1']:.3f}, AUC {tm['auc']:.3f})")
+    fig.tight_layout(); fig.savefig(OUT / "wine_cv_pipeline_protocol.png", dpi=130); plt.close(fig)
+    s += ["### Feature-set comparison: three protocols (kept separate)",
+          "**A. Archived protocol** (correlations from ALL rows, final model chosen by TEST F1; the test set both selects and evaluates):", table(orig.set_index("model")), "",
+          "**B. Interim correction** (earlier reconstruction: correlations from all TRAIN rows, then 5-fold CV; selection still saw each validation fold's labels):", table(corr.set_index("model")), "",
+          "**C. Improved protocol (current)**: selection (top-k |r|), scaling and logistic regression are one `Pipeline`, so selection is re-fitted inside every CV fold on that fold's training part. "
+          "The model is chosen by mean CV F1 on training rows only; only that model is refitted on all training rows and scored once on the test set.", "",
+          table(cvt.set_index("model")), "",
+          f"Chosen by CV: **{chosen}**; variables selected on the full training set: {', '.join(tcols)}.",
+          "Test metrics of the chosen model only: " + ", ".join(f"{k} = {v:.4f}" for k, v in tm.items() if k != "tn_fp_fn_tp") + f"; confusion (tn, fp, fn, tp) = {tm['tn_fp_fn_tp']}.", "",
+          "![Wine CV pipeline protocol](wine_cv_pipeline_protocol.png)", "",
+          "Selection stability across the 5 folds (distinct top-k sets): " + ", ".join(f"top-{k}: {n}" for k, n in clf.fold_selection_stability(wine).items()) + ". "
+          "A value of 1 means every fold picked the same variables, so the in-fold CV scores coincide with interim protocol B here; the gain is correctness of procedure (verified on synthetic noise in tests), not different numbers.", "",
+          "The candidates differ by about 0.005 in CV F1, smaller than the fold-to-fold sd, so the choice among them is not statistically meaningful; protocol C is about correct procedure, not a better model. "
+          "Protocol A's test scores of the non-chosen candidates are reported only for record/comparison with the archive; under C they are intentionally not computed.", ""]
 
     # 7 PCA
     d, ev, load_df, scores = mv.penguin_pca(load("penguins"))

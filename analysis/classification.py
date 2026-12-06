@@ -5,7 +5,8 @@ from scipy import stats
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (accuracy_score, confusion_matrix, f1_score, precision_score,
                              recall_score, roc_auc_score)
-from sklearn.model_selection import StratifiedKFold, cross_val_score, train_test_split
+from sklearn.base import BaseEstimator, TransformerMixin
+from sklearn.model_selection import StratifiedKFold, cross_val_score, cross_validate, train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -104,3 +105,93 @@ def compare_protocols(df, seed=42):
     orig = run(sets(X, y), "test_f1")
     corr = run(sets(Xtr, ytr), "cv_f1_train")
     return orig, corr
+
+
+# --------------------------------------------------------------------------------------------
+# Improved protocol (added): variable selection INSIDE each CV fold
+# --------------------------------------------------------------------------------------------
+class TopKCorrelated(BaseEstimator, TransformerMixin):
+    """Keep the k features with the largest |Pearson r| with y, computed on the rows passed to fit()
+    (inside a Pipeline that is the training part of each CV fold only)."""
+
+    def __init__(self, k=6):
+        self.k = k
+
+    def fit(self, X, y):
+        A = np.asarray(X, dtype=float)
+        y = np.asarray(y, dtype=float)
+        Ac, yc = A - A.mean(0), y - y.mean()
+        denom = np.sqrt((Ac ** 2).sum(0) * (yc ** 2).sum())
+        r = np.abs((Ac * yc[:, None]).sum(0) / np.where(denom == 0, np.inf, denom))
+        self.support_ = np.sort(np.argsort(-r, kind="stable")[: self.k])
+        return self
+
+    def transform(self, X):
+        return np.asarray(X, dtype=float)[:, self.support_]
+
+
+class ColumnSubset(BaseEstimator, TransformerMixin):
+    """Fixed, pre-specified (not data-driven) feature subset."""
+
+    def __init__(self, cols=None):
+        self.cols = cols
+
+    def fit(self, X, y=None):
+        self.idx_ = [list(X.columns).index(c) for c in self.cols]
+        return self
+
+    def transform(self, X):
+        return np.asarray(X, dtype=float)[:, self.idx_]
+
+
+def candidate_pipelines(columns):
+    interp = ["alcohol", "volatile_acidity", "density", "sulphates"]
+    lr = lambda: LogisticRegression(max_iter=5000, solver="liblinear")  # noqa: E731
+    return {
+        "all variables": Pipeline([("s", StandardScaler()), ("l", lr())]),
+        "top-6 correlated (in-fold)": Pipeline([("sel", TopKCorrelated(6)), ("s", StandardScaler()), ("l", lr())]),
+        "top-4 correlated (in-fold)": Pipeline([("sel", TopKCorrelated(4)), ("s", StandardScaler()), ("l", lr())]),
+        "interpretation set (fixed)": Pipeline([("sel", ColumnSubset(interp)), ("s", StandardScaler()), ("l", lr())]),
+    }
+
+
+def cv_pipeline_protocol(df, seed=42, folds=5):
+    """Improved protocol.
+
+    1. Stratified 70/30 split; the test set is not touched until step 4.
+    2. Every candidate is a Pipeline (selection -> scaling -> logistic regression) cross-validated on
+       the TRAINING rows only, so selection and scaling are re-fitted inside each fold.
+    3. The candidate with the best mean CV F1 is chosen (ties: fewer variables are not assumed; argmax).
+    4. Only the chosen pipeline is refitted on all training rows and scored once on the test set.
+    Returns (cv_table, chosen_name, test_metrics, selected_columns, data) where data holds y_test/pred/prob.
+    """
+    X, y = prepare(df)
+    Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.3, random_state=seed, stratify=y)
+    cands = candidate_pipelines(list(X.columns))
+    cv = StratifiedKFold(folds, shuffle=True, random_state=seed)
+    rows = []
+    for name, pipe in cands.items():
+        r = cross_validate(pipe, Xtr, ytr, cv=cv, scoring={"f1": "f1", "auc": "roc_auc", "acc": "accuracy"})
+        rows.append(dict(model=name, cv_f1_mean=r["test_f1"].mean(), cv_f1_sd=r["test_f1"].std(ddof=1),
+                         cv_auc_mean=r["test_auc"].mean(), cv_acc_mean=r["test_acc"].mean()))
+    table = pd.DataFrame(rows)
+    chosen = table.loc[table["cv_f1_mean"].idxmax(), "model"]
+    table["chosen"] = table["model"] == chosen
+    final = cands[chosen].fit(Xtr, ytr)
+    prob = final.predict_proba(Xte)[:, 1]
+    pred = final.predict(Xte)
+    sel = final.named_steps.get("sel")
+    cols = list(X.columns) if sel is None else [X.columns[i] for i in (sel.support_ if hasattr(sel, "support_") else sel.idx_)]
+    return table, chosen, metrics(yte, pred, prob), cols, dict(y=yte.to_numpy(), pred=pred, prob=prob)
+
+
+def fold_selection_stability(df, seed=42, folds=5, ks=(6, 4)):
+    """Number of distinct top-k variable sets chosen across the CV folds of the training rows."""
+    X, y = prepare(df)
+    Xtr, _, ytr, _ = train_test_split(X, y, test_size=0.3, random_state=seed, stratify=y)
+    cv = StratifiedKFold(folds, shuffle=True, random_state=seed)
+    out = {}
+    for k in ks:
+        sets = {tuple(X.columns[TopKCorrelated(k).fit(Xtr.iloc[a], ytr.iloc[a]).support_]) for a, _ in cv.split(Xtr, ytr)}
+        out[k] = len(sets)
+    return out

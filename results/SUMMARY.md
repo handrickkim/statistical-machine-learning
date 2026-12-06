@@ -122,8 +122,8 @@ Archived-notebook protocol: 70/30 split (random_state = 42), z-score, 0.5 thresh
 
 Test metrics: accuracy = 0.7282, precision = 0.7763, recall = 0.8133, f1 = 0.7944, auc = 0.7825; confusion (tn, fp, fn, tp) = [396, 295, 235, 1024].
 
-### Feature-set comparison
-Archived protocol (correlations from all rows, chosen by test F1):
+### Feature-set comparison: three protocols (kept separate)
+**A. Archived protocol** (correlations from ALL rows, final model chosen by TEST F1; the test set both selects and evaluates):
 | model | n_vars | cv_f1_train | test_f1 | test_auc | test_acc | chosen |
 |---|---|---|---|---|---|---|
 | all variables | 11 | 0.806018 | 0.802299 | 0.794397 | 0.735385 | False |
@@ -131,7 +131,7 @@ Archived protocol (correlations from all rows, chosen by test F1):
 | top-4 correlated | 4 | 0.810851 | 0.798627 | 0.781273 | 0.729231 | False |
 | interpretation set | 4 | 0.806796 | 0.794479 | 0.785608 | 0.725128 | False |
 
-Corrected protocol (correlations from train rows only, chosen by 5-fold CV F1 on train, test used once):
+**B. Interim correction** (earlier reconstruction: correlations from all TRAIN rows, then 5-fold CV; selection still saw each validation fold's labels):
 | model | n_vars | cv_f1_train | test_f1 | test_auc | test_acc | chosen |
 |---|---|---|---|---|---|---|
 | all variables | 11 | 0.806018 | 0.802299 | 0.794397 | 0.735385 | False |
@@ -139,7 +139,23 @@ Corrected protocol (correlations from train rows only, chosen by 5-fold CV F1 on
 | top-4 correlated | 4 | 0.810851 | 0.798627 | 0.781273 | 0.729231 | True |
 | interpretation set | 4 | 0.806796 | 0.794479 | 0.785608 | 0.725128 | False |
 
-The four feature sets differ by less than 0.01 in test F1, well within what a single split can resolve, so the choice of the 'best' set is not meaningful; the two protocols pick different sets (top-6 vs top-4) only because of tiny score gaps.
+**C. Improved protocol (current)**: selection (top-k |r|), scaling and logistic regression are one `Pipeline`, so selection is re-fitted inside every CV fold on that fold's training part. The model is chosen by mean CV F1 on training rows only; only that model is refitted on all training rows and scored once on the test set.
+
+| model | cv_f1_mean | cv_f1_sd | cv_auc_mean | cv_acc_mean | chosen |
+|---|---|---|---|---|---|
+| all variables | 0.806018 | 0.0144543 | 0.805151 | 0.742681 | False |
+| top-6 correlated (in-fold) | 0.808652 | 0.0105587 | 0.79581 | 0.744222 | False |
+| top-4 correlated (in-fold) | 0.810851 | 0.00852012 | 0.794454 | 0.747961 | True |
+| interpretation set (fixed) | 0.806796 | 0.00978321 | 0.796353 | 0.743564 | False |
+
+Chosen by CV: **top-4 correlated (in-fold)**; variables selected on the full training set: volatile_acidity, chlorides, density, alcohol.
+Test metrics of the chosen model only: accuracy = 0.7292, precision = 0.7543, recall = 0.8485, f1 = 0.7986, auc = 0.7813; confusion (tn, fp, fn, tp) = [375, 341, 187, 1047].
+
+![Wine CV pipeline protocol](wine_cv_pipeline_protocol.png)
+
+Selection stability across the 5 folds (distinct top-k sets): top-6: 1, top-4: 1. A value of 1 means every fold picked the same variables, so the in-fold CV scores coincide with interim protocol B here; the gain is correctness of procedure (verified on synthetic noise in tests), not different numbers.
+
+The candidates differ by about 0.005 in CV F1, smaller than the fold-to-fold sd, so the choice among them is not statistically meaningful; protocol C is about correct procedure, not a better model. Protocol A's test scores of the non-chosen candidates are reported only for record/comparison with the archive; under C they are intentionally not computed.
 
 ## PCA (multivariate): penguins, 4 standardized measurements
 n = 342 complete rows.

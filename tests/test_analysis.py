@@ -134,6 +134,75 @@ class ClassificationAndPCATest(unittest.TestCase):
         np.testing.assert_allclose(np.abs(load_df.to_numpy().T), np.abs(sk.components_), atol=1e-8)
 
 
+def synth_wine(n=600, seed=1):
+    rng = np.random.default_rng(seed)
+    cols = ["fixed_acidity", "volatile_acidity", "citric_acid", "residual_sugar", "chlorides", "free_sulfur_dioxide",
+            "total_sulfur_dioxide", "density", "pH", "sulphates", "alcohol"]
+    df = pd.DataFrame(rng.normal(size=(n, 11)), columns=cols)
+    df["quality"] = np.where(df.alcohol + 0.5 * df.sulphates + rng.normal(scale=1.5, size=n) > 0, 6, 5)
+    df.insert(0, "type", "synthetic")
+    return df
+
+
+class InFoldSelectionTest(unittest.TestCase):
+    """Synthetic data only: verifies procedure, not wine-quality performance."""
+
+    def test_selector_uses_only_rows_given_to_fit(self):
+        rng = np.random.default_rng(0)
+        X = rng.normal(size=(200, 6)); y = (X[:, 0] > 0).astype(int)
+        A, B = slice(0, 100), slice(100, 200)
+        Xb = X.copy(); Xb[B, 3] = y[B] * 5.0 + rng.normal(size=100) * .01  # feature 3 informative only in rows B
+        sel = clf.TopKCorrelated(1).fit(Xb[A], y[A])
+        self.assertEqual(list(sel.support_), [0])           # unaffected by the held-out rows
+        self.assertEqual(list(clf.TopKCorrelated(1).fit(Xb[B], y[B]).support_), [3])
+
+    def test_selector_matches_numpy_corrcoef(self):
+        rng = np.random.default_rng(1)
+        X = rng.normal(size=(150, 8)); y = (X[:, 2] - X[:, 5] + rng.normal(size=150) > 0).astype(int)
+        r = np.abs([np.corrcoef(X[:, j], y)[0, 1] for j in range(8)])
+        self.assertEqual(sorted(clf.TopKCorrelated(3).fit(X, y).support_), sorted(np.argsort(-r)[:3]))
+
+    def test_selection_inside_cv_removes_optimism_on_pure_noise(self):
+        from sklearn.model_selection import StratifiedKFold, cross_val_score
+        from sklearn.pipeline import Pipeline
+        rng = np.random.default_rng(3)
+        X = rng.normal(size=(100, 500)); y = rng.integers(0, 2, 100)   # no signal
+        cv = StratifiedKFold(5, shuffle=True, random_state=0)
+        lr = LogisticRegression(max_iter=2000)
+        top = clf.TopKCorrelated(10).fit(X, y).transform(X)              # WRONG: selection before CV
+        leaky = cross_val_score(lr, top, y, cv=cv, scoring="roc_auc").mean()
+        proper = cross_val_score(Pipeline([("sel", clf.TopKCorrelated(10)), ("l", lr)]), X, y, cv=cv, scoring="roc_auc").mean()
+        self.assertGreater(leaky, 0.75)
+        self.assertLess(proper, 0.65)
+
+    def test_protocol_chooses_by_cv_and_never_uses_test_labels(self):
+        from sklearn.model_selection import train_test_split
+        df = synth_wine()
+        t1, ch1, m1, cols1, _ = clf.cv_pipeline_protocol(df)
+        self.assertEqual(ch1, t1.loc[t1.cv_f1_mean.idxmax(), "model"])
+        self.assertEqual(int(t1.chosen.sum()), 1)
+        # replace every TEST-row feature vector by noise (labels, hence the stratified split, stay identical):
+        # the CV table and chosen model must not change; only the test metrics may
+        X, y = clf.prepare(df)
+        _, Xte, _, _ = train_test_split(X, y, test_size=0.3, random_state=42, stratify=y)
+        df2 = df.copy()
+        feat = [c for c in df.columns if c not in ("type", "quality")]
+        df2.loc[Xte.index, feat] = np.random.default_rng(9).normal(size=(len(Xte), len(feat)))
+        t2, ch2, m2, _, _ = clf.cv_pipeline_protocol(df2)
+        pd.testing.assert_frame_equal(t1, t2)
+        self.assertEqual(ch1, ch2)
+        self.assertNotAlmostEqual(m1["f1"], m2["f1"])
+        self.assertEqual(sum(m1["tn_fp_fn_tp"]), len(Xte))
+
+    def test_fold_selection_stability_counts_sets(self):
+        st = clf.fold_selection_stability(synth_wine())
+        self.assertTrue(all(1 <= v <= 5 for v in st.values()))
+
+    def test_selected_columns_reported(self):
+        _, _, _, cols, _ = clf.cv_pipeline_protocol(synth_wine())
+        self.assertTrue(set(cols) <= set(synth_wine().columns) - {"type", "quality"})
+
+
 @unittest.skipUnless(available("boston", "airquality", "titanic", "penguins", "diamonds", "wine_red", "wine_white"),
                      "datasets not fetched; run python -m analysis.run_all")
 class DatasetSanityTest(unittest.TestCase):

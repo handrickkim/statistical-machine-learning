@@ -35,7 +35,7 @@ Original code for most topics below was not archived, so these are **reconstruct
 | Chi-square independence | Titanic (seaborn) | survived vs sex, vs class | Ran; association only |
 | Independent-samples t-test | Penguins (seaborn) | Welch test, male vs female body mass per species (hypothesis chosen by me) | Ran |
 | One-way ANOVA | Diamonds (seaborn) | price and log(price) by cut, Tukey HSD, Kruskal-Wallis | Ran; assumptions violated on raw scale, confounding by carat not controlled |
-| Logistic regression | Wine Quality (public mirror, red + white = 6,497 rows) | archived protocol plus a leakage-aware comparison | Ran; **archived numbers not reproduced** (see results) |
+| Logistic regression | Wine Quality (public mirror, red + white = 6,497 rows) | archived protocol (A) vs in-fold-selection `Pipeline` + CV-only model choice (C) | Ran; **archived numbers not reproduced** (see results) |
 | PCA | Penguins | SVD on standardized variables | Ran |
 
 Run: `pip install -r requirements.txt`, then `python -m analysis.run_all` (downloads the public datasets from GitHub raw URLs into `data/`, which is git-ignored) and `python -m unittest discover -s tests`.
@@ -44,3 +44,9 @@ Verification: 17 unit/sanity tests compare the code with independent computation
 
 Known limitations: single train/test splits; no multiple-testing correction beyond the stated Bonferroni threshold for the three penguin tests; the Boston `black` variable is ethically problematic and is not interpreted; the Wine Quality mirror is not the file used in the original coursework.
 
+
+## Wine Quality: evaluation protocols (reconstructed, re-run)
+- **A. Archived protocol** — correlations from all rows; model picked by test F1.
+- **B. Interim correction** — correlations from training rows, then CV (selection still saw validation folds).
+- **C. Improved protocol (new)** — selection, scaling and logistic regression in one scikit-learn `Pipeline` (`TopKCorrelated`), so selection is re-fitted inside each CV fold; the model is chosen by training-set CV F1 only and **only that model** is scored on the test set (chosen: top-4 correlated; test F1 0.799, AUC 0.781; see `results/SUMMARY.md` and `results/wine_cv_pipeline_protocol.png`).
+Selection was identical in all 5 folds here, so C's CV scores equal B's; the value of C is procedural correctness, demonstrated on synthetic noise in `tests/test_analysis.py`. Differences among candidates are below the fold-to-fold sd. Test: `python -m unittest discover -s tests` (23 tests; dataset tests skip if data are not fetched).
