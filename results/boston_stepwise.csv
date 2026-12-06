@@ -1,0 +1,4 @@
+direction,n_vars,aic,adj_r2,selected,dropped,steps
+forward,10,1594.031,0.7299,"black, crim, dis, lstat, nox, ptratio, rad, rm, tax, zn","age, indus",10
+backward,10,1594.031,0.7299,"black, crim, dis, lstat, nox, ptratio, rad, rm, tax, zn","age, indus",2
+both,10,1594.031,0.7299,"black, crim, dis, lstat, nox, ptratio, rad, rm, tax, zn","age, indus",10
